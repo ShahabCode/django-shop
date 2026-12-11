@@ -21,6 +21,7 @@
 - [🧰 Tech Stack](#-tech-stack)
 - [🗂️ Project Structure](#️-project-structure)
 - [🐳 Getting Started (Docker)](#-getting-started-docker)
+- [🧪 Testing](#-testing)
 - [📱 OTP Login](#-otp-login)
 - [💳 Payment (Zarinpal)](#-payment-zarinpal)
 - [🔁 Return Requests](#-return-requests)
@@ -142,6 +143,28 @@ docker compose exec web python manage.py loaddata data.json
 ```
 
 > ⚠️ `data.json` contains phone numbers and password hashes — never commit it.
+
+---
+
+## 🧪 Testing
+
+The project has **389 automated tests** (Django `TestCase` + DRF `APITestCase`), one `tests.py` per app.
+
+```bash
+python manage.py test                 # run everything
+python manage.py test orders          # run one app
+python manage.py test --keepdb --parallel   # faster re-runs
+```
+
+| App | What is covered |
+|---|---|
+| 👤 `account` | User manager, address default logic, forms and phone validation, register/login/logout, OTP flow (expiry, 5-attempt limit, inactive users), profile |
+| 🛍️ `shop` | Models and discount signal, product list filters / sorting / pagination (AJAX partial), detail page, favorites toggle, template tags, context processor |
+| 🧺 `cart` | Cart class (quantity limits, post-price tiers, coupon discount), add / update / remove endpoints |
+| 📦 `orders` | Order totals and return rules, checkout form, order creation, **Zarinpal request and verify (mocked)**, double-callback safety, PDF invoice, return requests with image validation, discount codes, admin actions and Excel export |
+| 🔌 `api` | Product / user / order endpoints, permission classes, registration security (cannot register as staff), serializers |
+
+> 🔒 External services (Zarinpal, SMS) are **mocked**, so the tests run offline and never charge or send anything.
 
 ---
 
