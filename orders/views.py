@@ -3,7 +3,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 import datetime
-from pydoc import describe
+from django.urls import reverse
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
@@ -209,11 +209,10 @@ else:
     ZP_API_VERIFY = "https://payment.zarinpal.com/pg/v4/payment/verify.json"
     ZP_API_STARTPAY = "https://www.zarinpal.com/pg/StartPay/"
 
-CallbackURL = 'http://127.0.0.1:8000/order/verify/'
-
 
 def send_request(request):
     order = Order.objects.get(id=request.session['order_id'])
+    CallbackURL = request.build_absolute_uri(reverse('orders:verify'))
 
     description = ", ".join(
         item.product.name for item in order.items.all()
@@ -230,6 +229,7 @@ def send_request(request):
         "metadata": {
             "mobile": request.user.phone,
         },
+
     }
 
     try:
