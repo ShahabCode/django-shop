@@ -1,6 +1,6 @@
 from django.db import models
 from django.urls import reverse
-from rest_framework.exceptions import ValidationError
+from django.core.exceptions import ValidationError
 
 from account.models import ShopUser
 
