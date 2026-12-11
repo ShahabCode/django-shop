@@ -243,7 +243,7 @@ def send_request(request):
         print(response.status_code, response_json)
 
         if response.status_code == 200:
-            if response_json.get("data", {}).get("code") == 100:
+            if (response_json.get("data") or {}).get("code") == 100:
                 authority = response_json["data"]["authority"]
                 order.authority = authority
                 order.save(update_fields=["authority"])
@@ -299,7 +299,7 @@ def verify(request):
         response_json = response.json()
         print(response.status_code, response_json)
 
-        code = response_json.get("data", {}).get("code")
+        code = (response_json.get("data") or {}).get("code")
 
         if response.status_code == 200 and code in (100, 101):
             reference_id = response_json["data"].get("ref_id")
