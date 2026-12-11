@@ -2,7 +2,7 @@ from django.contrib import admin
 from .models import *
 import openpyxl
 from django.http import HttpResponse
-from cart.common.KaveSms import send_sms_normal, send_sms_normal_print
+from django.contrib import admin, messages
 from .services import notify_order_status_change
 from django.utils.html import format_html
 
