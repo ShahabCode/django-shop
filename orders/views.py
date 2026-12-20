@@ -8,6 +8,8 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
+from django.db.models import F
+from shop.models import Product
 from .forms import PhoneVerificationForm, OrderCreateForm, OrderStatusForm, ReturnRequestForm
 from account.models import ShopUser
 from .models import OrderItem, Order, Transaction, ReturnRequest, ReturnImage, Coupon
@@ -264,24 +266,16 @@ def send_request(request):
 
 
 def verify(request):
-    order = Order.objects.get(id=request.session['order_id'])
-
     authority = request.GET.get("Authority")
     status = request.GET.get("Status")
 
     if status != "OK" or not authority:
-        return render(
-            request,
-            "payment-tracking.html",
-            {"success": False},
-        )
+        return render(request, "payment-tracking.html", {"success": False})
 
-    if authority != order.authority:
-        return render(
-            request,
-            "payment-tracking.html",
-            {"success": False},
-        )
+
+    order = Order.objects.filter(authority=authority).first()
+    if order is None:
+        return render(request, "payment-tracking.html", {"success": False})
 
     data = {
         "merchant_id": settings.MERCHANT,
@@ -290,12 +284,7 @@ def verify(request):
     }
 
     try:
-        response = requests.post(
-            ZP_API_VERIFY,
-            json=data,
-            timeout=10,
-        )
-
+        response = requests.post(ZP_API_VERIFY, json=data, timeout=10)
         response_json = response.json()
         print(response.status_code, response_json)
 
@@ -305,78 +294,44 @@ def verify(request):
             reference_id = response_json["data"].get("ref_id")
 
             if not reference_id:
-                return render(
-                    request,
-                    "payment-tracking.html",
-                    {"success": False},
-                )
+                return render(request, "payment-tracking.html", {"success": False})
 
-            try:
-                with transaction.atomic():
-                    # جلوگیری از پردازش دوباره سفارش
-                    order = Order.objects.select_for_update().get(
-                        id=order.id
+            with transaction.atomic():
+                order = Order.objects.select_for_update().get(id=order.id)
+
+                if not order.paid:
+                    Transaction.objects.get_or_create(
+                        gateway_transaction_id=reference_id,
+                        defaults={
+                            "order": order,
+                            "price": int(order.get_final_cost()),
+                        },
                     )
 
-                    if code == 100 and not order.paid:
-                        # ثبت تراکنش موفق
-                        Transaction.objects.get_or_create(
-                            gateway_transaction_id=reference_id,
-                            defaults={
-                                "order": order,
-                                "price": int(order.get_final_cost()),
-                            },
+                    for item in order.items.all():
+                        # کم کردن اتمیک در خود دیتابیس
+                        Product.objects.filter(pk=item.product_id).update(
+                            inventory=F("inventory") - item.quantity
                         )
 
-                        # کاهش موجودی محصولات
-                        for item in order.items.all():
-                            item.product.inventory -= item.quantity
-                            item.product.save(update_fields=["inventory"])
-
-                        # علامت‌گذاری سفارش به‌عنوان پرداخت‌شده
-                        order.paid = True
-                        order.status = Order.Status.CONFIRMED
-                        order.save(update_fields=["paid", "status"])
-
-                    elif code == 101 and not order.paid:
-                        # پرداخت قبلاً تأیید شده؛ موجودی را دوباره کم نکن.
-                        return render(
-                            request,
-                            "payment-tracking.html",
-                            {"success": False},
-                        )
-
-            except Order.DoesNotExist:
-                return render(
-                    request,
-                    "payment-tracking.html",
-                    {"success": False},
-                )
+                    order.paid = True
+                    order.status = Order.Status.CONFIRMED
+                    order.save(update_fields=["paid", "status"])
 
             request.session.pop("order_id", None)
 
             return render(
                 request,
                 "payment-tracking.html",
-                {
-                    "success": True,
-                    "RefID": reference_id,
-                    "order_id": order.id,
-                },
+                {"success": True, "RefID": reference_id, "order_id": order.id},
             )
 
-        return render(
-            request,
-            "payment-tracking.html",
-            {"success": False},
-        )
+        return render(request, "payment-tracking.html", {"success": False})
 
     except requests.exceptions.Timeout:
         return HttpResponse("Timeout Error")
-
     except requests.exceptions.ConnectionError:
         return HttpResponse("Connection Error")
-
     except ValueError:
         return HttpResponse("Invalid JSON response from Zarinpal")
 
