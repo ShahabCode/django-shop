@@ -928,9 +928,26 @@ class VerifyViewTests(TestCase):
         self.assertEqual(Transaction.objects.count(), 0)
 
     @mock.patch('orders.views.requests.post')
-    def test_code_101_for_unpaid_order_is_failure(self, post):
+    def test_code_101_for_unpaid_order_still_completes_it(self, post):
         post.return_value = fake_response({'data': {'code': 101, 'ref_id': 555}})
-        self.assert_failed(self.verify())
+        response = self.verify()
+        self.assertTrue(response.context['success'])
+        self.order.refresh_from_db()
+        self.assertTrue(self.order.paid)
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.inventory, 8)
+
+    @mock.patch('orders.views.requests.post')
+    def test_refresh_after_success_does_not_crash_or_double_decrement(self, post):
+        post.return_value = fake_response({'data': {'code': 100, 'ref_id': 987654}})
+        self.verify()
+        self.client.session.flush()
+        post.return_value = fake_response({'data': {'code': 101, 'ref_id': 987654}})
+        response = self.verify()
+        self.assertTrue(response.context['success'])
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.inventory, 8)
+        self.assertEqual(Transaction.objects.count(), 1)
 
     @mock.patch('orders.views.requests.post')
     def test_gateway_rejects_payment(self, post):
